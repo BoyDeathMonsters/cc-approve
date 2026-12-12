@@ -1,45 +1,41 @@
 /**
- * Page de validation (application web, s'exécute en tant que l'expéditeur).
+ * Page du relecteur (application web, s'exécute en tant que le DÉVELOPPEUR).
  *
- * Important : ouvrir le lien n'envoie RIEN. Il faut cliquer sur un bouton de la
- * page. Certains antivirus de messagerie ouvrent automatiquement les liens des
- * mails : un lien qui validerait directement serait dangereux.
+ * Elle n'a PAS accès à la boîte de l'expéditeur. Elle enregistre seulement la
+ * décision dans l'espace partagé et prévient l'expéditeur, dont le module
+ * fait ensuite l'envoi (voir Process.js).
+ *
+ * Le contenu du mail n'est jamais envoyé à cette page : l'objet et le texte
+ * voyagent dans la partie du lien après « # », que le navigateur ne transmet
+ * pas au serveur. La page les lit côté navigateur (google.script.url.getLocation).
+ *
+ * Ouvrir le lien ne fait rien : il faut cliquer (certains antivirus de messagerie
+ * ouvrent les liens tout seuls).
  */
 
 function doGet(e) {
   var params = (e && e.parameter) || {};
   if (params.demo) return demoPage_(params.demo);
 
-  var token = params.t;
-  var mode = params.a === 'edit' ? 'edit' : 'approve';
-  var req = getRequest_(token);
-
-  if (!req) return messagePage_('Lien invalide', "Ce lien de validation n'existe pas ou a été supprimé.", 'warning');
-  if (req.status !== 'pending') {
-    return messagePage_('Déjà traité', statusMessage_(req), req.status === 'sent' ? 'success' : 'info');
+  var dec = getDecision_(params.t);
+  if (!dec) return messagePage_('Lien invalide', "Ce lien de validation n'existe pas ou a été supprimé.", 'warning');
+  if (dec.status !== 'pending') {
+    return messagePage_('Déjà traité', statusMessage_(dec), dec.status === 'approved' ? 'success' : 'info');
   }
-
-  var check = checkDraft_(req);
-  if (!check.ok) return messagePage_('Validation impossible', check.message, 'warning');
-
   return reviewPage_({
-    token: req.token,
-    mode: mode,
-    sender: req.sender,
-    note: req.note,
-    subject: check.draft.subject || '(sans objet)',
-    to: check.draft.to,
-    cc: check.draft.cc,
-    attachments: check.draft.attachments.map(function (a) { return a.name; }),
-    html: stripScripts_(check.draft.html),
-    text: check.draft.text,
-    expiresAt: req.expiresAt
+    token: dec.token,
+    mode: params.a === 'edit' ? 'edit' : 'approve',
+    sender: dec.sender,
+    expiresAt: dec.expiresAt
   });
 }
 
 function reviewPage_(data) {
   data.avatarColor = avatarColor_(data.sender);
   data.expires = formatDateFr_(data.expiresAt);
+  data.demo = !!data.demo;
+  data.demoSubject = data.demoSubject || '';
+  data.demoText = data.demoText || '';
   var t = HtmlService.createTemplateFromFile('Review');
   t.data = data;
   return t.evaluate()
@@ -47,30 +43,78 @@ function reviewPage_(data) {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
+/** Appelé depuis la page : le relecteur valide. */
+function approveRequest(token) {
+  return decide_(token, function (dec) {
+    dec.status = 'approved';
+    return 'C\'est validé. ' + dec.sender + ' est prévenu et le mail partira automatiquement ' +
+      '(au plus tard dans l\'heure).';
+  });
+}
+
+/** Appelé depuis la page : le relecteur propose un texte corrigé et/ou un commentaire. */
+function proposeChanges(token, newText, comment) {
+  newText = String(newText || '').slice(0, 6000);
+  comment = String(comment || '').trim().slice(0, 1500);
+  if (!newText.trim() && !comment) {
+    return { ok: false, message: 'Modifie le texte ou écris un commentaire avant d\'envoyer.' };
+  }
+  return decide_(token, function (dec) {
+    dec.status = 'changes';
+    dec.newText = newText;
+    dec.comment = comment;
+    return 'C\'est envoyé à ' + dec.sender + '. Le mail ne partira pas sans sa nouvelle relecture.';
+  });
+}
+
+function decide_(token, apply) {
+  try {
+    var result = withScriptLock_(function () {
+      var dec = getDecision_(token);
+      if (!dec) return { ok: false, message: 'Lien invalide.' };
+      if (dec.status !== 'pending') return { ok: false, message: statusMessage_(dec) };
+      var message = apply(dec);
+      dec.decidedAt = Date.now();
+      saveDecision_(dec);
+      return { ok: true, message: message, dec: dec };
+    });
+    if (result.ok) {
+      sendDecisionNotice_(result.dec);
+      delete result.dec;
+    }
+    return result;
+  } catch (err) {
+    console.error(err);
+    return { ok: false, message: 'Erreur technique : ' + (err && err.message ? err.message : err) };
+  }
+}
+
+function statusMessage_(dec) {
+  switch (dec.status) {
+    case 'approved': return 'Ce mail a déjà été validé. Merci !';
+    case 'changes': return 'Tu as déjà proposé des modifications. ' + dec.sender + ' va te renvoyer une nouvelle version.';
+    case 'cancelled': return 'Cette demande a été annulée ou remplacée par une nouvelle.';
+    case 'expired': return 'Ce lien a expiré.';
+    default: return 'Cette demande n\'est plus active.';
+  }
+}
+
 /**
  * Pages de démonstration, sans aucune donnée réelle ni action :
  * ?demo=1 (relecture), ?demo=edit, ?demo=done, ?demo=invalid.
- * Sert à tester l'affichage et à faire les captures pour la boutique.
  */
 function demoPage_(kind) {
-  if (kind === 'done') return messagePage_('Déjà traité', 'Ce mail a déjà été validé et envoyé. Merci !', 'success');
+  if (kind === 'done') return messagePage_('Déjà traité', 'Ce mail a déjà été validé. Merci !', 'success');
   if (kind === 'invalid') return messagePage_('Lien invalide', "Ce lien de validation n'existe pas ou a été supprimé.", 'warning');
   return reviewPage_({
     token: '',
     demo: true,
     mode: kind === 'edit' ? 'edit' : 'approve',
     sender: 'alex.martin@example.com',
-    note: 'Je cite ton chiffre au 2e paragraphe, ça te va ?',
-    subject: 'Point budget projet Robot Soccer',
-    to: 'Claire Dubois <claire.dubois@example.com>',
-    cc: 'Camille Bernard <camille.bernard@example.com>',
-    attachments: ['Budget_v3.xlsx'],
-    html: '<div>Bonjour Claire,</div><div><br></div><div>Comme convenu avec Camille, le budget matériel ' +
-      'du projet est de <b>40 k€</b> pour mars, dont 12 k€ pour les capteurs.</div><div><br></div>' +
-      '<div>Je te joins le détail.</div><div><br></div><div>Bonne journée,</div><div>Alex</div>',
-    text: 'Bonjour Claire,\n\nComme convenu avec Camille, le budget matériel du projet est de 40 k€ pour mars, ' +
-      'dont 12 k€ pour les capteurs.\n\nJe te joins le détail.\n\nBonne journée,\nAlex',
-    expiresAt: Date.now() + CONFIG.REQUEST_TTL_DAYS * 24 * 3600 * 1000
+    expiresAt: Date.now() + CONFIG.REQUEST_TTL_DAYS * 24 * 3600 * 1000,
+    demoSubject: 'Point budget projet Robot Soccer',
+    demoText: 'Bonjour Claire,\n\nComme convenu avec Camille, le budget matériel du projet est de 40 k€ pour mars, ' +
+      'dont 12 k€ pour les capteurs.\n\nJe te joins le détail.\n\nBonne journée,\nAlex'
   });
 }
 
@@ -93,86 +137,6 @@ function formatDateFr_(ms) {
   var d = new Date(ms);
   var tz = Session.getScriptTimeZone();
   return Number(Utilities.formatDate(d, tz, 'd')) + ' ' + months[Number(Utilities.formatDate(d, tz, 'M')) - 1];
-}
-
-/** Appelé depuis la page : valide et envoie le brouillon. */
-function approveRequest(token) {
-  return withLock_(function () {
-    var req = getRequest_(token);
-    if (!req) return { ok: false, message: 'Lien invalide.' };
-    if (req.status !== 'pending') return { ok: false, message: statusMessage_(req) };
-    var check = checkDraft_(req);
-    if (!check.ok) return { ok: false, message: check.message };
-
-    sendDraft_(req.draftId);
-    closeRequest_(req, 'sent');
-    sendApprovedMail_(req);
-    return { ok: true, message: 'Merci ! Le mail est parti, et ' + req.sender + ' a été prévenu.' };
-  });
-}
-
-/** Appelé depuis la page : renvoie à l'expéditeur la version corrigée et/ou un commentaire. */
-function proposeChanges(token, newText, comment) {
-  return withLock_(function () {
-    var req = getRequest_(token);
-    if (!req) return { ok: false, message: 'Lien invalide.' };
-    if (req.status !== 'pending') return { ok: false, message: statusMessage_(req) };
-    newText = String(newText || '').slice(0, 50000);
-    comment = String(comment || '').slice(0, 5000).trim();
-
-    var draft = tryLoadDraft_(req.draftId);
-    var original = draft ? draft.text : '';
-    var changed = normalizeSpaces_(newText) !== normalizeSpaces_(original);
-    if (!changed && !comment) {
-      return { ok: false, message: 'Modifie le texte ou écris un commentaire avant d\'envoyer.' };
-    }
-    closeRequest_(req, 'changes');
-    sendChangesMail_(req, original, changed ? newText : '', comment);
-    return { ok: true, message: 'C\'est envoyé à ' + req.sender + '. Le mail ne partira pas sans sa nouvelle relecture.' };
-  });
-}
-
-/** Vérifie que le brouillon existe toujours et n'a pas changé depuis la demande. */
-function checkDraft_(req) {
-  var draft = tryLoadDraft_(req.draftId);
-  if (!draft) {
-    closeRequest_(req, 'cancelled');
-    return { ok: false, message: req.sender + ' a déjà envoyé ou supprimé ce mail. Tu n\'as plus rien à faire.' };
-  }
-  if (draftFingerprint_(draft) !== req.fingerprint) {
-    closeRequest_(req, 'stale');
-    sendStaleMail_(req);
-    return {
-      ok: false,
-      message: req.sender + ' a modifié son mail depuis la demande. Par sécurité rien n\'est parti, ' +
-        'et il ou elle va te renvoyer la nouvelle version.'
-    };
-  }
-  return { ok: true, draft: draft };
-}
-
-function statusMessage_(req) {
-  switch (req.status) {
-    case 'sent': return 'Ce mail a déjà été validé et envoyé. Merci !';
-    case 'changes': return 'Tu as déjà proposé des modifications. ' + req.sender + ' va te renvoyer une nouvelle version.';
-    case 'stale': return req.sender + ' a modifié son mail depuis la demande : une nouvelle demande va arriver.';
-    case 'cancelled': return 'Cette demande a été annulée ou remplacée.';
-    case 'expired': return 'Ce lien a expiré.';
-    default: return 'Cette demande n\'est plus active.';
-  }
-}
-
-function withLock_(fn) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    return fn();
-  } catch (err) {
-    console.error(err);
-    return { ok: false, message: 'Erreur technique : ' + (err && err.message ? err.message : err) };
-  } finally {
-    lock.releaseLock();
-  }
 }
 
 function messagePage_(title, message, kind) {

@@ -102,6 +102,9 @@ function onSendRequest(e) {
   var draft = tryLoadDraft_(p.draftId);
   if (!draft) return notify_("Ce brouillon n'existe plus (envoyé ou supprimé).");
 
+  // Le déclencheur horaire est facultatif (autorisation parfois refusée ou bloquée par l'admin).
+  var autoSend = ensureTrigger_();
+
   var req = createRequest_({
     draftId: draft.id,
     fingerprint: draftFingerprint_(draft),
@@ -120,8 +123,10 @@ function onSendRequest(e) {
       .addWidget(CardService.newTextParagraph().setText(
         '<b>' + escapeHtml_(p.reviewer) + '</b> a reçu ton mail pour validation.'))
       .addWidget(CardService.newTextParagraph().setText(
-        '<b>Ferme ce brouillon sans cliquer sur « Envoyer ».</b> Il partira tout seul dès qu\'il sera validé, ' +
-        'et tu recevras une notification.'))
+        '<b>Ferme ce brouillon sans cliquer sur « Envoyer ».</b> Dès qu\'il sera validé, tu seras prévenu par mail. ' +
+        (autoSend
+          ? 'Il partira tout seul dans l\'heure, ou tout de suite si tu ouvres CC Approve dans la barre latérale.'
+          : 'Pour l\'envoyer, ouvre alors CC Approve dans la barre latérale de Gmail (icône à droite).')))
       .addWidget(CardService.newTextParagraph().setText(
         'Si tu modifies le brouillon avant la validation, il ne partira pas : il faudra refaire une demande.')))
     .build();
@@ -133,25 +138,38 @@ function onSendRequest(e) {
 // ---------- Page d'accueil (icône dans la barre latérale) ----------
 
 function onHomepage() {
+  // Ouvrir CC Approve traite tout de suite les réponses reçues (sans attendre le déclencheur horaire).
+  // (Un déclencheur d'accueil doit renvoyer une carte, pas une notification.)
+  processDecisions();
   return buildHomeCard_();
+}
+
+function onRefresh() {
+  var handled = processDecisions();
+  return CardService.newActionResponseBuilder()
+    .setNavigation(CardService.newNavigation().updateCard(buildHomeCard_()))
+    .setNotification(CardService.newNotification().setText(
+      handled ? handled + ' réponse(s) traitée(s).' : 'Aucune nouvelle réponse.'))
+    .build();
 }
 
 function buildHomeCard_() {
   var card = CardService.newCardBuilder()
     .setHeader(CardService.newCardHeader().setTitle('Mes demandes de validation'));
-  var reqs = listRequests_().slice(0, 20);
+  var reqs = listUserRequests_().slice(0, 20);
   var section = CardService.newCardSection();
 
   if (!reqs.length) {
     section.addWidget(CardService.newTextParagraph().setText(
       'Aucune demande pour l\'instant.<br><br>Pour en créer une : écris un mail avec la personne en <b>Cc</b>, ' +
-      'puis clique sur l\'icône CC Approve en bas de la fenêtre de rédaction.'));
+      'puis, dans la fenêtre de rédaction, menu <b>⋮</b> → <b>Faire valider par la copie</b>.'));
     return card.addSection(section).build();
   }
 
+  section.addWidget(CardService.newTextButton().setText('Actualiser')
+    .setOnClickAction(CardService.newAction().setFunctionName('onRefresh')));
+
   reqs.forEach(function (r) {
-    // Met à jour l'affichage des demandes expirées.
-    if (r.status === 'pending' && Date.now() > r.expiresAt) r = getRequest_(r.token);
     var item = CardService.newDecoratedText()
       .setTopLabel((STATUS_LABELS[r.status] || r.status) + ' · ' + formatDate_(r.createdAt))
       .setText(r.subject)
@@ -169,11 +187,8 @@ function buildHomeCard_() {
 }
 
 function onCancelRequest(e) {
-  var req = getRequest_(e.parameters.token);
-  if (req && req.status === 'pending') {
-    closeRequest_(req, 'cancelled');
-    sendCancelMail_(req);
-  }
+  var req = getUserRequest_(e.parameters.token);
+  if (req && req.status === 'pending') cancelRequest_(req, true);
   return CardService.newActionResponseBuilder()
     .setNavigation(CardService.newNavigation().updateCard(buildHomeCard_()))
     .setNotification(CardService.newNotification().setText('Demande annulée. Ton brouillon est toujours là.'))

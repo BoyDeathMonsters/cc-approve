@@ -56,5 +56,5 @@ function verifierInstallation() {
   } catch (err) {
     Logger.log('⚠️ ' + err.message);
   }
-  Logger.log('Demandes enregistrées : ' + listRequests_().length);
+  Logger.log('Demandes enregistrées : ' + listUserRequests_().length);
 }

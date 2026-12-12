@@ -47,6 +47,8 @@ Expéditeur
       → 2e déploiement web, en mode « s'exécute en tant que l'utilisateur qui y accède » → envoie son brouillon
 ```
 
+> **État au 12/12/2026** : option A codée et testée en vrai sur le compte école (voir le [journal](journal.md)). Points 2, 4 et 5 ci-dessous : ✅. Point 3 (déclencheur) : bloqué sur le compte école (autorisation jamais accordée) ; rendu facultatif, à revérifier sur un compte @gmail.com. Point 1 : abandonné, l'envoi immédiat se fait à l'ouverture de CC Approve dans Gmail.
+
 Points à vérifier par un prototype (dans cet ordre) :
 1. Une appli web en mode « utilisateur qui y accède », dans le même projet, réutilise-t-elle l'autorisation donnée à l'installation du module ?
 2. Les propriétés partagées du script sont-elles bien lues et écrites par tous les utilisateurs du module ? La limite est de 500 Ko au total : il faudra purger les demandes terminées, ou passer à une feuille Google du développeur.

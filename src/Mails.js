@@ -33,8 +33,8 @@ function sendReviewRequestMail_(req, draft, webAppUrl) {
       'où tu es en copie.</div>' +
       note +
       '<div style="margin:24px 0 8px">' +
-        button_(base + '&a=approve', 'Valider et envoyer', true) +
-        button_(base + '&a=edit', 'Proposer des modifications', false) +
+        button_(base + '&a=approve' + contentFragment_(draft), 'Valider et envoyer', true) +
+        button_(base + '&a=edit' + contentFragment_(draft), 'Proposer des modifications', false) +
       '</div>' +
       '<div style="border:1px solid ' + S.outlineVariant + ';border-radius:12px;margin-top:24px;padding:16px 20px">' +
         '<div style="font-size:16px;line-height:24px;margin-bottom:8px">' + escapeHtml_(draft.subject || '(sans objet)') + '</div>' +
@@ -56,13 +56,40 @@ function sendReviewRequestMail_(req, draft, webAppUrl) {
   });
 }
 
-function sendApprovedMail_(req) {
+/**
+ * Partie du lien après « # » : objet + texte du mail, pour que la page du relecteur
+ * les affiche sans que le serveur du développeur ne les reçoive jamais.
+ */
+var FRAGMENT_MAX_TEXT = 4000;
+
+function contentFragment_(draft) {
+  var payload = { s: draft.subject || '' };
+  var text = draft.text || '';
+  if (text.length <= FRAGMENT_MAX_TEXT) payload.x = text;
+  var b64 = Utilities.base64EncodeWebSafe(JSON.stringify(payload), Utilities.Charset.UTF_8).replace(/=+$/, '');
+  return '#' + b64;
+}
+
+/**
+ * Prévient l'expéditeur dès que le relecteur a répondu.
+ * ⚠️ Envoyé par la page web, donc DEPUIS LE COMPTE DU DÉVELOPPEUR : il ne contient
+ * volontairement aucun contenu du mail (ni objet, ni texte), seulement le relecteur et la date.
+ */
+function sendDecisionNotice_(dec) {
+  var when = Utilities.formatDate(new Date(dec.createdAt), Session.getScriptTimeZone(), "dd/MM 'à' HH:mm");
+  var approved = dec.status === 'approved';
+  var body = approved
+    ? '<p>' + escapeHtml_(dec.reviewer) + ' a <b>validé</b> ta demande du ' + when + '.</p>' +
+      '<p>Ton mail partira automatiquement dans l\'heure.</p>'
+    : '<p>' + escapeHtml_(dec.reviewer) + ' a <b>proposé des modifications</b> pour ta demande du ' + when + '. ' +
+      'Le mail n\'est pas parti.</p>' +
+      '<p>Tu recevras le détail des changements dans l\'heure.</p>';
+  body += '<p style="color:' + MAIL_STYLE.muted + '">Pour ' + (approved ? 'l\'envoyer' : 'voir le détail') +
+    ' tout de suite : dans Gmail, clique sur l\'icône CC Approve dans la barre latérale droite.</p>';
   sendHtmlMail_({
-    to: req.sender,
-    subject: 'Validé et envoyé : ' + req.subject,
-    html: wrapper_(title_('Mail validé et envoyé') +
-      '<p>' + escapeHtml_(req.reviewer) + ' a validé ton mail « ' + escapeHtml_(req.subject) +
-      ' ». Il vient de partir à ' + escapeHtml_(req.to) + '.</p>')
+    to: dec.sender,
+    subject: approved ? 'Validé par ' + dec.reviewer : 'Modifications proposées par ' + dec.reviewer,
+    html: wrapper_(title_(approved ? 'Ta demande est validée' : 'Modifications proposées') + body)
   });
 }
 

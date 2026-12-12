@@ -62,3 +62,27 @@
 - Tester sur le compte **@gmail.com perso** (URL générique, d'où le risque du bug 2 pour les relecteurs multi-comptes : à vérifier).
 - Pièce jointe + réponse dans un fil existant (T8).
 - Supprimer les brouillons de test « Test CC Approve 1/3 » restés dans Brouillons.
+
+## 2026-12-12 — v2 multi-utilisateurs (option A)
+
+**Décidé avec Florent** : option A, 100 % Apps Script, sans appel réseau sortant (voir [05-marketplace](05-marketplace.md)).
+
+**Fait**
+- Stockage séparé : demande complète dans les **propriétés de l'utilisateur** (privé), seulement la **décision** dans les propriétés du script (partagé, sans contenu du mail).
+- La page relecteur ne lit plus la boîte de l'expéditeur. Elle enregistre la décision et envoie une **notification immédiate sans contenu** (depuis le compte du développeur).
+- L'envoi se fait **côté expéditeur** (`Process.js`), par un déclencheur horaire ou à l'ouverture de CC Approve dans la barre latérale (bouton « Actualiser »).
+- Objet et texte transmis à la page **après le `#`** du lien : ils ne passent jamais par le serveur. Vérifié en vrai : Gmail conserve le `#` et les accents s'affichent bien.
+- Simulation locale (Node, faux services Google, deux comptes) : 9 scénarios OK.
+
+**Test réel (compte école)**
+- Demande, page relecteur, validation, notification « Validé par… » sans contenu, puis **envoi du mail à l'ouverture de CC Approve** : OK.
+- Les demandes remplacées apparaissent bien comme « Annulée ».
+
+**Bugs trouvés**
+- **Demande à moitié créée** : le mail au relecteur partait avant la création du déclencheur, qui échouait. Corrigé : le déclencheur est créé d'abord, et il est devenu facultatif.
+- **Autorisation `script.scriptapp` jamais accordée sur le compte école** malgré plusieurs validations (journal : « Vous n'êtes pas autorisé à appeler ScriptApp.getProjectTriggers »). La doc officielle autorise pourtant les déclencheurs horaires dans les modules Workspace (1 fois par heure au plus). Cause probable : une règle de l'admin ICAM, ou une case décochée à l'écran d'autorisation.
+  → Le déclencheur est devenu **facultatif** : sans lui, l'envoi se fait à l'ouverture de CC Approve, et le texte affiché à l'expéditeur s'adapte.
+
+**Suite**
+- Passer le développement sur le **compte @gmail.com perso** (nouveau projet Apps Script) et y vérifier le déclencheur horaire.
+- Puis : projet Google Cloud, écran de consentement, site (accueil, confidentialité, conditions).
