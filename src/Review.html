@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <base target="_top">
+  <?!= include_('Styles') ?>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-icon"><svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></div>
+    <span class="brand-name">CC Approve</span>
+  </header>
+
+  <main class="page" id="app" data-token="<?= data.token ?>" data-mode="<?= data.mode ?>" data-demo="<?= data.demo ? '1' : '' ?>">
+    <div class="card" id="main">
+      <span class="chip">
+        <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
+        En attente de ta validation
+      </span>
+
+      <h1 class="subject"><?= data.subject ?></h1>
+
+      <div class="sender">
+        <div class="avatar" style="background:<?= data.avatarColor ?>"><?= data.sender.charAt(0) ?></div>
+        <div>
+          <div class="sender-name"><?= data.sender ?></div>
+          <div class="sender-meta">À : <?= data.to || '—' ?></div>
+          <div class="sender-meta">Cc : <?= data.cc || '—' ?></div>
+        </div>
+      </div>
+
+      <? if (data.note) { ?>
+      <div class="note">
+        <div class="note-label">Message de <?= data.sender ?></div>
+        <div class="note-text"><?= data.note ?></div>
+      </div>
+      <? } ?>
+
+      <div class="mail-body"><?!= data.html ?></div>
+
+      <? if (data.attachments.length) { ?>
+      <div class="attachments">
+        <? for (var i = 0; i < data.attachments.length; i++) { ?>
+        <span class="attachment">
+          <svg viewBox="0 0 24 24"><path d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6h-1.5z"/></svg>
+          <?= data.attachments[i] ?>
+        </span>
+        <? } ?>
+      </div>
+      <? } ?>
+
+      <div class="actions" id="actions">
+        <button class="btn btn-filled" id="btnApprove">
+          <svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+          <span id="btnApproveLabel">Valider et envoyer</span>
+        </button>
+        <button class="btn btn-outlined" id="btnEdit">
+          <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+          Proposer des modifications
+        </button>
+        <button class="btn btn-text" id="btnCancelConfirm" style="display:none">Annuler</button>
+      </div>
+      <p class="supporting" id="supporting">
+        Ce mail n'est pas encore parti. Si tu le valides, il sera envoyé tel quel depuis la boîte de <?= data.sender ?>.
+      </p>
+      <div class="banner-error" id="error"></div>
+
+      <section class="edit-panel" id="edit">
+        <h2 class="edit-title">Proposer des modifications</h2>
+        <p class="edit-help"><?= data.sender ?> recevra tes changements surlignés. Le mail ne partira pas sans sa nouvelle relecture.</p>
+        <div class="field">
+          <label for="text">Texte du mail</label>
+          <textarea id="text" rows="12"><?= data.text ?></textarea>
+        </div>
+        <div class="field">
+          <label for="comment">Commentaire (facultatif)</label>
+          <textarea id="comment" rows="3"></textarea>
+        </div>
+        <div class="actions" style="margin-left:0">
+          <button class="btn btn-filled" id="btnSendChanges">Envoyer mes modifications</button>
+          <button class="btn btn-text" id="btnCloseEdit">Annuler</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="card state" id="result" style="display:none">
+      <div class="state-icon success" id="resultIcon">
+        <svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+      </div>
+      <h2 id="resultTitle"></h2>
+      <p id="resultText"></p>
+    </div>
+
+    <p class="footer">Lien valable jusqu'au <?= data.expires ?></p>
+  </main>
+
+<script>
+  var app = document.getElementById('app');
+  var token = app.getAttribute('data-token');
+  var isDemo = app.getAttribute('data-demo') === '1';
+  var $ = function (id) { return document.getElementById(id); };
+  var buttons = document.querySelectorAll('button');
+
+  function busy(on) { for (var i = 0; i < buttons.length; i++) buttons[i].disabled = on; }
+
+  function showError(msg) { $('error').textContent = msg; $('error').style.display = 'block'; }
+
+  function showResult(title, text, icon) {
+    $('main').style.display = 'none';
+    $('resultTitle').textContent = title;
+    $('resultText').textContent = text;
+    if (icon === 'info') {
+      $('resultIcon').className = 'state-icon info';
+      $('resultIcon').innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
+    }
+    $('result').style.display = 'block';
+    window.scrollTo(0, 0);
+  }
+
+  function call(fnName, args, title, icon) {
+    $('error').style.display = 'none';
+    busy(true);
+    if (isDemo) {
+      setTimeout(function () { busy(false); showResult(title, 'Mode démo : rien n\'a été envoyé.', icon); }, 600);
+      return;
+    }
+    var runner = google.script.run
+      .withSuccessHandler(function (res) {
+        busy(false);
+        if (res && res.ok) showResult(title, res.message, icon);
+        else showError((res && res.message) || 'Une erreur est survenue.');
+      })
+      .withFailureHandler(function (err) {
+        busy(false);
+        showError('Erreur : ' + (err && err.message ? err.message : err));
+      });
+    runner[fnName].apply(runner, args);
+  }
+
+  // Valider : deux clics (le premier demande confirmation)
+  var armed = false;
+  function disarm() {
+    armed = false;
+    $('btnApprove').classList.remove('confirm');
+    $('btnApproveLabel').textContent = 'Valider et envoyer';
+    $('btnCancelConfirm').style.display = 'none';
+    $('btnEdit').style.display = '';
+    $('supporting').textContent = 'Ce mail n\'est pas encore parti. Si tu le valides, il sera envoyé tel quel.';
+  }
+  $('btnApprove').onclick = function () {
+    if (!armed) {
+      armed = true;
+      this.classList.add('confirm');
+      $('btnApproveLabel').textContent = 'Confirmer l\'envoi';
+      $('btnCancelConfirm').style.display = '';
+      $('btnEdit').style.display = 'none';
+      $('supporting').textContent = 'Le mail va partir immédiatement, exactement comme affiché ci-dessus.';
+      return;
+    }
+    call('approveRequest', [token], 'Mail validé et envoyé', 'success');
+  };
+  $('btnCancelConfirm').onclick = disarm;
+
+  // Proposer des modifications
+  function openEdit() {
+    disarm();
+    $('edit').style.display = 'block';
+    $('actions').style.display = 'none';
+    $('supporting').style.display = 'none';
+    $('text').focus();
+  }
+  $('btnEdit').onclick = openEdit;
+  $('btnCloseEdit').onclick = function () {
+    $('edit').style.display = 'none';
+    $('actions').style.display = '';
+    $('supporting').style.display = '';
+  };
+  $('btnSendChanges').onclick = function () {
+    call('proposeChanges', [token, $('text').value, $('comment').value], 'Modifications envoyées', 'info');
+  };
+
+  if (app.getAttribute('data-mode') === 'edit') openEdit();
+</script>
+</body>
+</html>
