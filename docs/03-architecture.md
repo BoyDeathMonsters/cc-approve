@@ -85,3 +85,4 @@ Choix à faire après les tests de la phase 1 (D6).
 | D6 | 2026-12-12 | Objectif final : publication sur une boutique (pas de proposition à Google). Boutique à trancher après la phase 1 : Workspace Marketplace (module, audit CASA) ou Chrome Web Store (extension, sans audit) | Voir « Constat pour la Marketplace » |
 | D7 | 2026-12-12 | Service avancé Gmail + scopes déclarés à la main | Un seul scope restreint au lieu de l'accès complet à la boîte |
 | D8 | 2026-12-12 | Le lien du relecteur ouvre une page, la validation demande un clic + confirmation | Les antivirus de messagerie ouvrent parfois les liens tout seuls |
+| D9 | 2026-12-12 | Cible : **Google Workspace Marketplace**, publication publique depuis le compte perso. Architecture v2 proposée : option A « 100 % Apps Script, sans appel réseau sortant » (voir [05-marketplace](05-marketplace.md)), en attente de validation | Probablement pas d'audit CASA, aucun serveur à payer |

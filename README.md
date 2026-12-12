@@ -36,6 +36,7 @@ Marie reçoit : « Florent veut ton feu vert avant d'envoyer ce mail » + aperç
 | [docs/02-recherche.md](docs/02-recherche.md) | Ce qui existe déjà, ce que Google permet techniquement, les contraintes |
 | [docs/03-architecture.md](docs/03-architecture.md) | Les options techniques comparées et le choix retenu, par phase |
 | [docs/04-installation.md](docs/04-installation.md) | Installer le prototype et le tester (10 scénarios) |
+| [docs/05-marketplace.md](docs/05-marketplace.md) | Passer à plusieurs utilisateurs et publier sur la Google Workspace Marketplace |
 | [docs/journal.md](docs/journal.md) | Journal de développement daté (décisions, essais, problèmes) |
 
 ## Statut
