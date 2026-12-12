@@ -41,5 +41,5 @@ Marie reçoit : « Florent veut ton feu vert avant d'envoyer ce mail » + aperç
 
 ## Statut
 
-🟠 **Phase 1 — prototype Apps Script écrit** (`src/`), en attente des premiers tests dans le vrai Gmail.
-Objectif final : publication sur une boutique (Google Workspace Marketplace ou Chrome Web Store).
+🟢 **Phase 1 terminée** : le prototype marche dans le vrai Gmail (mono-utilisateur). Valider, proposer des modifications et le style Google sont testés.
+🟠 **Phase 2 en cours** : version multi-utilisateurs et publication sur la **Google Workspace Marketplace** ([plan](docs/05-marketplace.md)).
